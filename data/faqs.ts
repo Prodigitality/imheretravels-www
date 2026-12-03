@@ -164,7 +164,7 @@ export const faqCategories = [
     items: [
       {
         q: "How do I organise my airport transfer?",
-        a: "All tours include an arrival airport pick-up. Message us on [WhatsApp](https://api.whatsapp.com/send?phone=639982476847) with your flight details. The return drop-off is not included on any tour, but the group leader can help arrange it.",
+        a: "All tours include an arrival airport pick-up only for guests arriving on the official tour start date. Guests arriving before the tour start date will need to arrange their own airport transfer.\n\nPlease send your flight details to us via [WhatsApp](https://api.whatsapp.com/send?phone=639982476847) so we can coordinate your arrival pick-up.\n\nReturn airport drop-off is not included in any tour, but your group leader can help arrange this if needed.",
       },
     ],
   },
