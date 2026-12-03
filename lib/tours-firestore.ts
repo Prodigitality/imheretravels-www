@@ -211,8 +211,11 @@ function toTour(raw: RawDoc): Tour {
     return info;
   };
 
+  // Every upcoming available date, soonest first. The tour page shows the
+  // first few and a "Show all dates" toggle for the rest (KeyFacts).
   const dateEntries = (raw.travelDates ?? [])
     .filter((d: RawDoc) => d.isAvailable !== false && !isPastDate(d))
+    .sort((a: RawDoc, b: RawDoc) => isoStartDate(a).localeCompare(isoStartDate(b)))
     .map((d: RawDoc) => {
       const value = formatDateRange(d);
       if (!value) return null;
@@ -223,8 +226,7 @@ function toTour(raw: RawDoc): Tour {
           : "";
       return { value, link, price: perDatePrice(d) };
     })
-    .filter(Boolean)
-    .slice(0, 3) as { value: string; link: string; price: TourDatePrice }[];
+    .filter(Boolean) as { value: string; link: string; price: TourDatePrice }[];
   // Always surface "Tour Dates" — when there are no available dates, KeyFacts
   // renders "To be announced" (mirrors the admin tour form's derived row).
   keyFacts.push({
