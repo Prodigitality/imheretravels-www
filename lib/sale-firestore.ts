@@ -127,13 +127,21 @@ export function toPublicTourAvailability(
  * Whether the site-wide Black Friday nav item and promo strip should show:
  * only while a sale is public (live or paused), linking to its page at the
  * slug set in admin. Draft or ended hides them, so the nav never links to a
- * 404. Errors hide them too.
+ * 404. "Ended" includes a sale whose end time has passed while its status is
+ * still live or paused: the sale page already treats that as ended and
+ * redirects away, and tour pages must go back to regular prices. Errors hide
+ * them too.
  */
 export const getPublicSalePath = cache(async (): Promise<string | null> => {
   try {
     const { adminDb } = await import("@/lib/firebase-admin");
-    const q = await adminDb.collection(SALE_COLLECTION).where("status", "in", ["live", "paused"]).limit(1).get();
-    return q.empty ? null : `/${str(q.docs[0]!.get("slug"))}`;
+    const q = await adminDb.collection(SALE_COLLECTION).where("status", "in", ["live", "paused"]).limit(10).get();
+    const now = Date.now();
+    const doc = q.docs.find((d) => {
+      const endMs = toMs(d.get("endAt"));
+      return endMs === null || now < endMs;
+    });
+    return doc ? `/${str(doc.get("slug"))}` : null;
   } catch (e) {
     console.error("[sale] promo state lookup failed", e);
     return null;
