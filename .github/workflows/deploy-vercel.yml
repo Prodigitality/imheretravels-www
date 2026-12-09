@@ -33,8 +33,12 @@ jobs:
           SHA: ${{ github.sha }}
           MSG: ${{ github.event.head_commit.message }}
         run: |
-          [ -z "$TELEGRAM_BOT_TOKEN" ] && exit 0
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret is empty"; exit 1
+          fi
           icon=$([ "$STATUS" = success ] && echo "🚀" || echo "❌")
-          text="$icon imheretravels-www deploy $STATUS (${SHA:0:7})
-          ${MSG%%$'\n'*}"
-          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage"             --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$text" > /dev/null
+          first_line=$(echo "$MSG" | head -n1)
+          text="$icon imheretravels-www deploy $STATUS (${SHA:0:7}): $first_line"
+          res=$(curl -sS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$text")
+          echo "$res" | grep -q '"ok":true' || { echo "::error::Telegram rejected the message: $(echo "$res" | head -c 200)"; exit 1; }
