@@ -2,14 +2,20 @@
 // Sends one Telegram message when a check goes down and one when it recovers.
 // Which checks are currently down is kept in KV (key "down").
 
+// Codex environment per site: the alert's "Fix in Codex" link opens it.
+const CODEX = {
+  www: "https://chatgpt.com/local/6b1919c9-ee00-83ec-a14a-cac4eb1a20bb",
+  admin: "https://chatgpt.com/local/6b19195f-6be8-83ec-aeb2-27066c9b1094",
+};
+
 const CHECKS = [
-  { id: "www-home", url: "https://www.imheretravels.com/" },
-  { id: "www-tours", url: "https://www.imheretravels.com/tours" },
+  { id: "www-home", fix: CODEX.www, url: "https://www.imheretravels.com/" },
+  { id: "www-tours", fix: CODEX.www, url: "https://www.imheretravels.com/tours" },
   // /reviews renders per request and reads Firestore every time, so it is the
   // canary for Firebase/GCP problems (e.g. billing suspension).
-  { id: "www-reviews", url: "https://www.imheretravels.com/reviews" },
-  { id: "admin-home", url: "https://admin.imheretravels.com/" },
-  { id: "admin-api", url: "https://admin.imheretravels.com/api/public/geo" },
+  { id: "www-reviews", fix: CODEX.www, url: "https://www.imheretravels.com/reviews" },
+  { id: "admin-home", fix: CODEX.admin, url: "https://admin.imheretravels.com/" },
+  { id: "admin-api", fix: CODEX.admin, url: "https://admin.imheretravels.com/api/public/geo" },
 ];
 
 const TIMEOUT_MS = 20_000;
@@ -186,7 +192,8 @@ async function run(env) {
         s.alerted = true;
         messages.push(
           `🔴 <b>${esc(c.id)} is DOWN</b>\n${esc(c.url)}\n${esc(r.reason)}` +
-            (r.snippet ? `\n<i>${esc(r.snippet)}</i>` : ""),
+            (r.snippet ? `\n<i>${esc(r.snippet)}</i>` : "") +
+            (c.fix ? `\n👉 <a href="${c.fix}">Fix in Codex (${c.id.split("-")[0]})</a>` : ""),
         );
       }
       next[c.id] = s;
@@ -215,7 +222,10 @@ export default {
       return new Response("not found\n", { status: 404 });
     }
     if (pathname === "/test") {
-      await telegram(env, "✅ iht-monitor test message: alerts are wired up." + LINKS);
+      await telegram(env, "✅ iht-monitor test message: alerts are wired up." +
+          `\n👉 <a href="${CODEX.www}">Fix in Codex (www)</a>` +
+          `\n👉 <a href="${CODEX.admin}">Fix in Codex (admin)</a>` +
+          LINKS);
       return new Response("sent\n");
     }
     if (pathname === "/") return Response.json(await run(env));
