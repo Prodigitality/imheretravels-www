@@ -89,7 +89,7 @@ async function googleToken(env) {
   const header = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claims = b64u(JSON.stringify({
     iss: sa.client_email,
-    scope: "https://www.googleapis.com/auth/cloud-platform.read-only",
+    scope: "https://www.googleapis.com/auth/cloud-billing.readonly",
     aud: "https://oauth2.googleapis.com/token",
     iat: now, exp: now + 3600,
   }));
