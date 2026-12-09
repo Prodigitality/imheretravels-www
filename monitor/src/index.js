@@ -152,7 +152,8 @@ async function telegram(env, text) {
 const LINKS =
   '\n\n<a href="https://chatgpt.com/codex">Codex</a> · ' +
   '<a href="https://vercel.com/prodigitality">Vercel</a> · ' +
-  '<a href="https://console.cloud.google.com/billing">GCP billing</a>';
+  '<a href="https://console.cloud.google.com/billing">GCP billing</a>' +
+  '\n<i>GCP: sign in as bella@imheretravels.com or amer@imheretravels.com (project owners)</i>';
 
 async function run(env) {
   // state: { [id]: { fails: number, since: ISO, alerted: boolean } }
