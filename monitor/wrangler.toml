@@ -1,0 +1,13 @@
+name = "iht-monitor"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "c4ae4490263f4bb7a6b7b4b68aa87580"
+
+# Secrets (set with `npx wrangler secret put <NAME>`):
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TEST_KEY (any random string)
