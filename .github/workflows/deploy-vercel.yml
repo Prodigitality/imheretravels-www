@@ -1,0 +1,40 @@
+name: Deploy to Vercel (production)
+
+# Both projects live on the Vercel team "prodigitality" with no git connection,
+# so this is what makes a merged fix go live.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: vercel-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then echo "::error::VERCEL_TOKEN secret is not set"; exit 1; fi
+          npx --yes vercel@latest link --yes --project imheretravels-www --scope prodigitality --token "$VERCEL_TOKEN"
+          npx --yes vercel@latest deploy --prod --yes --scope prodigitality --token "$VERCEL_TOKEN" | tee deploy-url.txt
+      - name: Notify Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STATUS: ${{ job.status }}
+          SHA: ${{ github.sha }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          [ -z "$TELEGRAM_BOT_TOKEN" ] && exit 0
+          icon=$([ "$STATUS" = success ] && echo "🚀" || echo "❌")
+          text="$icon imheretravels-www deploy $STATUS (${SHA:0:7})
+          ${MSG%%$'\n'*}"
+          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage"             --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$text" > /dev/null
