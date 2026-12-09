@@ -11,3 +11,4 @@ id = "c4ae4490263f4bb7a6b7b4b68aa87580"
 
 # Secrets (set with `npx wrangler secret put <NAME>`):
 #   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TEST_KEY (any random string)
+#   GCP_SA_KEY (optional: JSON key of a prod service account with roles/browser)

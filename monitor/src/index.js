@@ -43,6 +43,96 @@ async function probe(check) {
   }
 }
 
+
+// ─── GCP / Firebase checks ──────────────────────────────────────────────────
+// Each returns { ok, reason?, snippet? } and goes through the same down/recover
+// state machine as the URL checks above.
+
+const GCP_PROJECT = "imheretravels-a3f81"; // prod (admin/.firebaserc)
+
+// Products we depend on. Matched case-insensitively against affected_products.
+const WATCHED_PRODUCTS = [
+  "firestore", "cloud functions", "cloud run", "cloud scheduler",
+  "cloud storage", "authentication", "identity platform", "cloud tasks",
+  "hosting", "cloud build", "secret manager", "pub/sub",
+];
+
+async function statusFeed(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) return { ok: true, note: `feed HTTP ${res.status}` }; // feed down ≠ us down
+  const incidents = await res.json();
+  const active = incidents.filter(
+    (i) =>
+      !i.end &&
+      (i.affected_products || []).some((p) =>
+        WATCHED_PRODUCTS.some((w) => p.title.toLowerCase().includes(w)),
+      ),
+  );
+  if (!active.length) return { ok: true };
+  return {
+    ok: false,
+    reason: active
+      .map((i) => `${(i.affected_products || []).map((p) => p.title).join(", ")}: ${i.external_desc}`)
+      .join(" | ")
+      .slice(0, 400),
+    snippet: active[0].uri ? `https://status.cloud.google.com/${active[0].uri}` : undefined,
+  };
+}
+
+// Service-account access token (JWT bearer flow, RS256 via WebCrypto).
+async function googleToken(env) {
+  const sa = JSON.parse(env.GCP_SA_KEY);
+  const now = Math.floor(Date.now() / 1000);
+  const b64u = (b) =>
+    btoa(typeof b === "string" ? b : String.fromCharCode(...new Uint8Array(b)))
+      .replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const header = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64u(JSON.stringify({
+    iss: sa.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform.read-only",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now, exp: now + 3600,
+  }));
+  const pem = sa.private_key.replace(/-----[^-]+-----|\s/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
+  );
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${header}.${claims}`));
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${header}.${claims}.${b64u(sig)}`,
+  });
+  if (!res.ok) throw new Error(`token HTTP ${res.status}: ${(await res.text()).slice(0, 150)}`);
+  return (await res.json()).access_token;
+}
+
+// Is billing still enabled on the prod project? (Needs roles/browser only.)
+async function billingCheck(env) {
+  if (!env.GCP_SA_KEY) return { ok: true, note: "GCP_SA_KEY not set, skipped" };
+  try {
+    const token = await googleToken(env);
+    const res = await fetch(
+      `https://cloudbilling.googleapis.com/v1/projects/${GCP_PROJECT}/billingInfo`,
+      { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) },
+    );
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, reason: `billing API HTTP ${res.status}: ${body?.error?.message || ""}`.slice(0, 200) };
+    return body.billingEnabled
+      ? { ok: true }
+      : { ok: false, reason: "BILLING DISABLED on prod project: Firestore, Functions and Storage will fail. Fix the payment method." };
+  } catch (err) {
+    return { ok: false, reason: `billing check error: ${err.message}`.slice(0, 200) };
+  }
+}
+
+const SERVICE_CHECKS = [
+  { id: "gcp-billing", url: "https://console.cloud.google.com/billing", run: billingCheck },
+  { id: "gcp-status", url: "https://status.cloud.google.com/", run: () => statusFeed("https://status.cloud.google.com/incidents.json") },
+  { id: "firebase-status", url: "https://status.firebase.google.com/", run: () => statusFeed("https://status.firebase.google.com/incidents.json") },
+];
+
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function telegram(env, text) {
@@ -68,11 +158,22 @@ async function run(env) {
   // state: { [id]: { fails: number, since: ISO, alerted: boolean } }
   const prev = (await env.STATE.get("down", "json")) || {};
   const next = {};
-  const results = await Promise.all(CHECKS.map(async (c) => ({ c, r: await probe(c) })));
+  const results = await Promise.all([
+    ...CHECKS.map(async (c) => ({ c, r: await probe(c) })),
+    ...SERVICE_CHECKS.map(async (c) => {
+      const t = Date.now();
+      try {
+        return { c, r: { ...(await c.run(env)), ms: Date.now() - t } };
+      } catch (err) {
+        // A check that crashes (e.g. status feed unreachable) is not an outage.
+        return { c, r: { ok: true, ms: Date.now() - t, note: `check error: ${err.message}` } };
+      }
+    }),
+  ]);
   const messages = [];
 
   for (const { c, r } of results) {
-    console.log(`${r.ok ? "OK  " : "FAIL"} ${c.id} ${r.ms}ms ${r.reason || ""}`);
+    console.log(`${r.ok ? "OK  " : "FAIL"} ${c.id} ${r.ms}ms ${r.reason || r.note || ""}`);
     const p = prev[c.id];
     if (!r.ok) {
       const s = {

@@ -8,6 +8,9 @@ app; deployed separately to the accounts@prodigitality.net Cloudflare account.
 - `/test?key=TEST_KEY` sends a test message; `/?key=TEST_KEY` runs checks now
 - Secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TEST_KEY`
 - State: KV namespace `STATE` (key `down`)
+- Also checks: GCP + Firebase status feeds (active incidents on products we use)
+  and prod billing (`imheretravels-a3f81`) via optional secret `GCP_SA_KEY`
+  (service account with roles/browser only)
 
 ```bash
 cd monitor
