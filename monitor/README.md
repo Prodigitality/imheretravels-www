@@ -25,3 +25,4 @@ npx wrangler tail      # live logs
 The bot can only message a chat that has pressed Start on
 @iht_site_monitor_bot (otherwise Telegram returns "chat not found").
 Edit the CHECKS list in src/index.js to add or remove URLs.
+Pipeline test: change made from Codex on mobile.
