@@ -56,11 +56,36 @@ type Payload = {
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
+/** Partner pages allowed to post from the browser (WaveX campaign landing page). */
+const ALLOWED_ORIGINS = new Set(["https://trips.imheretravels.com"]);
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("origin");
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
+
+export function OPTIONS(request: Request) {
+  return new Response(null, { status: 204, headers: corsHeaders(request) });
+}
+
+export async function POST(request: Request) {
+  const res = await handle(request);
+  for (const [k, v] of Object.entries(corsHeaders(request))) res.headers.set(k, v);
+  return res;
+}
+
 function bad(error: string, status = 400) {
   return NextResponse.json({ ok: false, error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   let p: Payload;
   try {
     p = (await request.json()) as Payload;
