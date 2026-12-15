@@ -12,7 +12,7 @@
 
 import { adminDb } from "@/lib/firebase-admin";
 import { isEligibleBookingStatus } from "@/lib/booking-status";
-import { getAllTourIdentities } from "@/lib/tour-identity";
+import { getAllTourIdentities, tourIdsOf } from "@/lib/tour-identity";
 import { hasReviewForBooking } from "@/lib/reviews-firestore";
 import { bookingMatchesTour, type TourMatchTarget } from "@/lib/booking-tour-match";
 
@@ -242,12 +242,12 @@ export async function findReviewableToursForIdentifier(
   const seen = new Set<string>();
   for (const b of eligible) {
     const tour = allTours.find((t) =>
-      bookingMatchesTour(b, { id: t.id, name: t.name, code: t.code }),
+      bookingMatchesTour(b, { id: t.id, name: t.name, code: t.code, aliases: t.aliases }),
     );
     if (!tour || seen.has(tour.slug)) continue;
     const bookingId = String(b.bookingId ?? b.id ?? "");
     if (!bookingId) continue;
-    if (await hasReviewForBooking(bookingId, tour.id)) continue; // already reviewed
+    if (await hasReviewForBooking(bookingId, tourIdsOf(tour))) continue; // already reviewed
     seen.add(tour.slug);
     out.push({
       slug: tour.slug,

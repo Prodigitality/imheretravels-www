@@ -604,6 +604,13 @@ export async function getHostedTourSlugs(): Promise<string[]> {
   return (await getHostedTours()).map((t) => t.slug);
 }
 
+/** Ids of tours merged into this one in the admin (`mergedTours`). */
+function mergedIdsOf(raw: RawDoc): string[] {
+  return (Array.isArray(raw.mergedTours) ? raw.mergedTours : [])
+    .map((m: RawDoc) => (typeof m?.id === "string" ? m.id : ""))
+    .filter(Boolean);
+}
+
 /**
  * Map of active tour doc ID → current slug. Lets callers that hold a tour ID
  * (e.g. a resident host's upcoming-trip link) resolve the live slug, so links
@@ -618,6 +625,13 @@ const fetchActiveTourSlugById = cache(async (): Promise<Record<string, string>> 
   snap.docs.forEach((d) => {
     const slug = (d.data() as RawDoc).slug;
     if (typeof slug === "string" && slug) map[d.id] = slug;
+  });
+  // A link to a tour that was merged into an active one follows the merge.
+  snap.docs.forEach((d) => {
+    const raw = d.data() as RawDoc;
+    for (const id of mergedIdsOf(raw)) {
+      if (!map[id] && typeof raw.slug === "string" && raw.slug) map[id] = raw.slug;
+    }
   });
   return map;
 });
@@ -645,6 +659,13 @@ const fetchActiveTourMetaById = cache(
       if (typeof slug === "string" && slug) {
         map[d.id] = { slug, createdAt: toMillis(raw.metadata?.createdAt) ?? 0 };
       }
+    });
+    // Merged tours resolve to the active tour they were merged into.
+    snap.docs.forEach((d) => {
+      const raw = d.data() as RawDoc;
+      const own = map[d.id];
+      if (!own) return;
+      for (const id of mergedIdsOf(raw)) if (!map[id]) map[id] = own;
     });
     return map;
   },

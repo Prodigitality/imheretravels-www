@@ -11,6 +11,11 @@ export interface TourMatchTarget {
   id?: string;
   name?: string;
   code?: string;
+  /**
+   * Tours merged into this one in the admin (tourPackages `mergedTours`). A
+   * booking made on any of them belongs to this tour too.
+   */
+  aliases?: { id?: string; name?: string; code?: string }[];
 }
 
 /** The booking fields this predicate reads. Values are coerced, not trusted. */
@@ -48,6 +53,17 @@ export function normalize(s: unknown): string {
 export function bookingMatchesTour(
   booking: BookingMatchFields,
   tour: TourMatchTarget,
+): boolean {
+  if (matchesOne(booking, tour)) return true;
+  // Each merged tour is checked on its own terms (its id is decisive for
+  // bookings that carry one), so a merge never widens matching beyond the
+  // tours it names.
+  return (tour.aliases ?? []).some((alias) => matchesOne(booking, alias));
+}
+
+function matchesOne(
+  booking: BookingMatchFields,
+  tour: { id?: string; name?: string; code?: string },
 ): boolean {
   const bId = String(booking.tourId ?? "").trim();
   const tId = String(tour.id ?? "").trim();

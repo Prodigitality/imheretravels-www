@@ -123,16 +123,52 @@ function byNewest(a: PublicReview, b: PublicReview): number {
   return b.createdAt - a.createdAt;
 }
 
-/** Published reviews for one tour, newest first. */
+/**
+ * Slugs whose reviews belong on this tour's page: its own, plus those of tours
+ * merged into it in the admin (tourPackages `mergedTours`).
+ */
+const reviewSlugsFor = cache(async (tourSlug: string): Promise<string[]> => {
+  const slugs = new Set([tourSlug]);
+  try {
+    const snap = await adminDb
+      .collection("tourPackages")
+      .where("slug", "==", tourSlug)
+      .limit(5)
+      .get();
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (data.mergedInto) continue;
+      for (const m of Array.isArray(data.mergedTours) ? data.mergedTours : []) {
+        if (m && typeof m.slug === "string" && m.slug) slugs.add(m.slug);
+      }
+    }
+  } catch (error) {
+    console.error("[reviews] merged-tour lookup failed:", error);
+  }
+  return [...slugs];
+});
+
+/** Published reviews for one tour (and tours merged into it), newest first. */
 export const getReviewsForTour = cache(
   async (tourSlug: string): Promise<PublicReview[]> => {
     if (!tourSlug) return [];
-    const snap = await adminDb
-      .collection(REVIEWS_COLLECTION)
-      .where("tourSlug", "==", tourSlug)
-      .where("status", "==", "published")
-      .get();
-    return (await toPublicReviews(snap.docs)).sort(byNewest);
+    const slugs = await reviewSlugsFor(tourSlug);
+    const snaps = await Promise.all(
+      slugs.map((slug) =>
+        adminDb
+          .collection(REVIEWS_COLLECTION)
+          .where("tourSlug", "==", slug)
+          .where("status", "==", "published")
+          .get(),
+      ),
+    );
+    const seen = new Set<string>();
+    const docs = snaps.flatMap((snap) => snap.docs).filter((d) => {
+      if (seen.has(d.id)) return false;
+      seen.add(d.id);
+      return true;
+    });
+    return (await toPublicReviews(docs)).sort(byNewest);
   },
 );
 
@@ -287,19 +323,22 @@ export interface CreateReviewInput {
   bookingCode?: string;
 }
 
-/** Has this booking already reviewed this tour? (dedup guard) */
+/**
+ * Has this booking already reviewed this tour? (dedup guard) `tourIds` is the
+ * tour plus any tours merged into it, so a review left on an old copy counts.
+ */
 export async function hasReviewForBooking(
   bookingId: string,
-  tourId: string,
+  tourIds: string | string[],
 ): Promise<boolean> {
   if (!bookingId) return false;
+  const ids = (Array.isArray(tourIds) ? tourIds : [tourIds]).filter(Boolean);
+  if (ids.length === 0) return false;
   const snap = await adminDb
     .collection(REVIEWS_COLLECTION)
     .where("bookingId", "==", bookingId)
-    .where("tourId", "==", tourId)
-    .limit(1)
     .get();
-  return !snap.empty;
+  return snap.docs.some((d) => ids.includes(String(d.data().tourId ?? "")));
 }
 
 /** Create a verified, published user review. Returns the new doc id. */

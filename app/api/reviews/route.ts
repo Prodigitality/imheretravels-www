@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { getTourIdentityBySlug } from "@/lib/tour-identity";
+import { getTourIdentityBySlug, tourIdsOf } from "@/lib/tour-identity";
 import { verifyBookingForTour } from "@/lib/booking-verify";
 import {
   createReview,
@@ -101,7 +101,7 @@ export async function POST(request: Request) {
   // Re-verify the booking server-side — never trust the client's earlier check.
   const verification = await verifyBookingForTour({
     identifier,
-    tour: { id: tour.id, name: tour.name, code: tour.code },
+    tour: { id: tour.id, name: tour.name, code: tour.code, aliases: tour.aliases },
   });
   if (!verification.ok) {
     const error =
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
   }
 
   // One review per booking per tour.
-  if (await hasReviewForBooking(verification.booking.bookingId, tour.id)) {
+  if (await hasReviewForBooking(verification.booking.bookingId, tourIdsOf(tour))) {
     return NextResponse.json(
       { ok: false, error: "You've already reviewed this tour. Thank you!" },
       { status: 409 },

@@ -2,16 +2,14 @@ import type { Metadata } from "next";
 import Footer from "@/app/components/global/Footer";
 import ImageWithSkeleton from "@/app/components/global/ImageWithSkeleton";
 import NewsletterForm from "@/app/components/global/NewsletterForm";
-import {
-  termsMetadata,
-  termsHero,
-  termsLastUpdated,
-  termsIntro,
-  termsSections,
-} from "@/data/termsAndConditions";
+import { termsMetadata, termsHero } from "@/data/termsAndConditions";
+import { getTermsContent, type TermsPageContent } from "@/lib/terms-firestore";
 import { whyUsNewsletter } from "@/data/whyUs";
 
 export const metadata: Metadata = termsMetadata;
+
+// Published from the admin CMS; admin also revalidates this path on publish.
+export const revalidate = 3600;
 
 /* ---------- Sections ---------- */
 
@@ -36,18 +34,18 @@ function Hero() {
   );
 }
 
-function ContentSection() {
+function ContentSection({ terms }: { terms: TermsPageContent }) {
   return (
     <div className="relative z-10 mx-auto -mt-20 w-full max-w-5xl px-4 pb-12 md:-mt-28 md:px-8 md:pb-16">
       <div className="rounded-lg bg-white px-6 py-10 shadow-medium md:px-16 md:py-16">
         {/* Last updated */}
         <p className="mb-6 font-body text-b2-mobile text-midnight md:text-b2-desktop">
-          Last update: {termsLastUpdated}
+          Last update: {terms.lastUpdated}
         </p>
 
         {/* Intro paragraphs */}
         <div className="mb-6 flex flex-col gap-4">
-          {termsIntro.map((para, i) => (
+          {terms.intro.map((para, i) => (
             <p
               key={i}
               className="font-body text-b2-mobile text-midnight md:text-b2-desktop"
@@ -58,7 +56,7 @@ function ContentSection() {
         </div>
 
         {/* Numbered sections */}
-        {termsSections.map((section) => (
+        {terms.sections.map((section) => (
           <div key={section.heading}>
             <h2 className="mb-4 mt-8 font-sans font-bold text-h5-mobile text-midnight md:text-h5-desktop">
               {section.heading}
@@ -116,12 +114,13 @@ function NewsletterSection() {
 
 /* ---------- Page ---------- */
 
-export default function TermsAndConditionsPage() {
+export default async function TermsAndConditionsPage() {
+  const terms = await getTermsContent();
   return (
     <>
       <main className="flex-1 bg-light-grey">
         <Hero />
-        <ContentSection />
+        <ContentSection terms={terms} />
         <NewsletterSection />
       </main>
       <Footer />
