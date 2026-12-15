@@ -43,6 +43,20 @@ import type { SaleTourDate } from "@/lib/sale/types";
 const TOURS_COLLECTION = "tourPackages";
 const FALLBACK_IMAGE = "/figma/tour-philippines-sunrise.png";
 
+// Some tour docs (mostly Trip Highlights, copied from the old WordPress site)
+// still hold WordPress image URLs: Jetpack's CDN `i0.wp.com/imheretravels.com/
+// wp-content/uploads/…` (now 403) or `imheretravels.com/wp-content/uploads/…`.
+// The same files are served by this site under `/images/wp-content/uploads/…`,
+// so rewrite them there. Any other URL is returned unchanged.
+const LEGACY_WP_IMAGE =
+  /^https?:\/\/(?:i[0-3]\.wp\.com\/)?(?:www\.)?imheretravels\.com\/wp-content\/uploads\/([^?#]+)/i;
+
+export function localizeLegacyWpImage<T>(src: T): T {
+  if (typeof src !== "string") return src;
+  const m = src.match(LEGACY_WP_IMAGE);
+  return (m ? `/images/wp-content/uploads/${m[1]}` : src) as T;
+}
+
 // Booking CTA fallback when a tour has no Stripe payment link configured.
 const RESERVATION_BOOKING_FORM_URL =
   "https://admin.imheretravels.com/reservation-booking-form";
@@ -249,7 +263,7 @@ function toTour(raw: RawDoc): Tour {
   const highlightItems: TourHighlight[] = (details.highlights ?? [])
     .filter((h: RawDoc) => typeof h === "object" && h.image && h.text)
     .map((h: RawDoc) => ({
-      image: h.image as string,
+      image: localizeLegacyWpImage(h.image as string),
       imageAlt: h.text as string,
       title: h.text as string,
       subtitle: (h.subtitle as string) ?? "",
@@ -303,7 +317,7 @@ function toTour(raw: RawDoc): Tour {
         details: dayDetails,
       };
       if (d.image) {
-        day.image = d.image;
+        day.image = localizeLegacyWpImage(d.image);
         day.imageAlt = d.title ?? "";
       }
       return day;
@@ -324,7 +338,7 @@ function toTour(raw: RawDoc): Tour {
       heading: "Where we stay",
       items: (details.accommodations as RawDoc[]).map(
         (item): TourAccommodation => ({
-          image: item.image ?? FALLBACK_IMAGE,
+          image: localizeLegacyWpImage(item.image) ?? FALLBACK_IMAGE,
           imageAlt: item.name ?? "",
           name: item.name ?? "",
           nights: item.nights ?? "",
@@ -388,7 +402,7 @@ function toTour(raw: RawDoc): Tour {
   if (details.map && (details.map.image || details.map.embedUrl)) {
     map = {
       heading: "Map",
-      image: details.map.image ?? FALLBACK_IMAGE,
+      image: localizeLegacyWpImage(details.map.image) ?? FALLBACK_IMAGE,
       imageAlt: raw.name ?? "",
       embedUrl: details.map.embedUrl,
     };
@@ -431,9 +445,9 @@ function toTour(raw: RawDoc): Tour {
   };
 
   // ── Gallery ───────────────────────────────────────────────────────────────
-  const heroImage = raw.media?.coverImage || FALLBACK_IMAGE;
+  const heroImage = localizeLegacyWpImage(raw.media?.coverImage) || FALLBACK_IMAGE;
   const galleryImages: string[] = Array.isArray(raw.media?.gallery)
-    ? (raw.media.gallery as string[])
+    ? (raw.media.gallery as string[]).map(localizeLegacyWpImage)
     : [];
 
   // ── SEO ───────────────────────────────────────────────────────────────────
