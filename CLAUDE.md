@@ -183,6 +183,14 @@ imheretravels.com pages, and automated browsers (`navigator.webdriver`) and
 bot user agents are skipped. To test locally with DevTools automation, override
 `navigator.webdriver` to false first.
 
+**External landing pages on the counter (2026-12-18).** WaveX's
+trips.imheretravels.com/philippines/ (their own hosting) posts to `/api/visit`
+with `p: "philippines"` and events `page_view`, `reserve_click`, `page_time`
+(`LANDING_PAGES` in the route). Those go in separate docs with `page` set, so
+they never mix with this site's counts; admin's Website visits report has a
+page switcher. A new landing page needs its key added in the route and in
+admin's `VISIT_PAGES` (`src/types/website-visits.ts`).
+
 **Phone numbers on leads.** The enquiry and contact forms use `PhoneField`
 (`app/components/global/PhoneField.tsx`): a country code dropdown with flags,
 UK and Ireland first, defaulting to the visitor's country from `/api/geo`

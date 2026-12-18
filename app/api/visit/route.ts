@@ -25,6 +25,16 @@ import { cleanUtm } from "@/lib/analytics/utm";
  * - saleSeconds / saleTimed: total seconds on the sale page and the number of
  *   visits timed, so average time = saleSeconds / saleTimed
  *
+ * Landing pages hosted outside this app (e.g. the ad agency's
+ * trips.imheretravels.com/philippines/, 2026-12-18) post with `p` = a key from
+ * LANDING_PAGES and their own events: page_view, reserve_click (clicked a
+ * Reserve link) and page_time (s, first). Their counts go in separate docs with
+ * `page` = that key, reusing the sale counters (saleVisits = page visits,
+ * saleThenTour = Reserve clicks, saleSeconds / saleTimed = time), so they
+ * never mix with this site's numbers. Docs without `page` are this site.
+ * Cross-origin posts should be text/plain (e.g. sendBeacon with a string), so
+ * the browser sends no preflight.
+ *
  * Writes happen only on Vercel production; elsewhere the update is logged.
  */
 
@@ -33,6 +43,9 @@ export const dynamic = "force-dynamic";
 const COLLECTION = "siteVisitStats";
 const EVENTS = ["visit", "sale", "sale_tour", "sale_time"] as const;
 type VisitEvent = (typeof EVENTS)[number];
+/** Externally hosted landing pages allowed to post, and their events. */
+const LANDING_PAGES = new Set(["philippines"]);
+const PAGE_EVENTS: Record<string, VisitEvent> = { page_view: "sale", reserve_click: "sale_tour", page_time: "sale_time" };
 const MAX_SECONDS = 30 * 60;
 const BOT_UA = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|facebookexternalhit/i;
 
@@ -64,8 +77,12 @@ export async function POST(request: Request) {
   } catch {
     return noContent();
   }
-  const event = body.e as VisitEvent;
-  if (!EVENTS.includes(event)) return noContent();
+  const page = typeof body.p === "string" && body.p ? body.p : null;
+  if (page !== null && !LANDING_PAGES.has(page)) return noContent();
+  // A landing page's events map onto the sale counters (see the header); this
+  // site's own events don't apply to landing pages, and vice versa.
+  const event = (page ? PAGE_EVENTS[String(body.e)] : body.e) as VisitEvent;
+  if (!event || !EVENTS.includes(event)) return noContent();
 
   const utm = cleanUtm(body.utm);
   const source = (utm?.utm_source ?? "(none)").toLowerCase().slice(0, 60);
@@ -86,10 +103,10 @@ export async function POST(request: Request) {
   const hour = now.toISOString().slice(0, 13); // UTC hour, e.g. 2026-11-27T05
   const day = manilaDay(now);
   const key = createHash("sha1").update(`${source}\n${campaign}`).digest("hex").slice(0, 16);
-  const docId = `h_${hour}_${key}`;
+  const docId = page ? `h_${hour}_${page}_${key}` : `h_${hour}_${key}`;
 
   if (process.env.VERCEL_ENV !== "production") {
-    console.log("[visit] would count", docId, { hour, day, source, campaign, event, s: body.s, first: body.first });
+    console.log("[visit] would count", docId, { page, hour, day, source, campaign, event, s: body.s, first: body.first });
     return noContent();
   }
 
@@ -106,6 +123,7 @@ export async function POST(request: Request) {
           timeZone: "Asia/Manila",
           source,
           campaign,
+          ...(page ? { page } : {}),
           ...update,
           updatedAt: FieldValue.serverTimestamp(),
         },
