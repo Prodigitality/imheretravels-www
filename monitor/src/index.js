@@ -1,6 +1,7 @@
 // Uptime monitor for www + admin. Runs every minute (Cron Trigger).
 // Sends one Telegram message when a check goes down and one when it recovers.
 // Which checks are currently down is kept in KV (key "down").
+// Also relays sale alerts from admin (see "Sale alerts" below).
 
 // Codex environment per site: the alert's "Fix in Codex" link opens it.
 const CODEX = {
@@ -153,6 +154,7 @@ async function telegram(env, text) {
     }),
   });
   if (!res.ok) console.error(`Telegram ${res.status}: ${await res.text()}`);
+  return res.ok;
 }
 
 const LINKS =
@@ -161,12 +163,74 @@ const LINKS =
   '<a href="https://console.cloud.google.com/billing">GCP billing</a>' +
   '\n<i>GCP: sign in as bella@imheretravels.com or amer@imheretravels.com (project owners)</i>';
 
+// ─── Sale alerts ────────────────────────────────────────────────────────────
+// Admin's GET /api/monitor/sale-feed lists sale events from the last 2 hours as
+// ready-made Telegram messages with stable keys (holds, reservations, unpaid
+// holds, sell-outs, open/close, problems). Each key is sent once; sent keys are
+// kept in KV "saleSeen" for SEEN_TTL_MS. While a sale is open the feed also
+// names URLs to probe (sale page, booking form), which go through the same
+// down/recover alerts as CHECKS.
+
+const SALE_FEED_URL = "https://admin.imheretravels.com/api/monitor/sale-feed";
+const SEEN_TTL_MS = 4 * 60 * 60_000; // > the feed's 2 h lookback
+const MAX_SEPARATE = 10; // more new items than this in one run are sent as one message
+
+async function saleFeed(env) {
+  if (!env.SALE_MONITOR_KEY) return { check: { ok: true, note: "SALE_MONITOR_KEY not set, skipped" }, probes: [] };
+  let feed;
+  try {
+    const res = await fetch(SALE_FEED_URL, {
+      headers: { "x-monitor-key": env.SALE_MONITOR_KEY, "user-agent": "iht-uptime-monitor" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cf: { cacheTtl: 0 },
+    });
+    if (!res.ok) {
+      return { check: { ok: false, reason: `sale feed HTTP ${res.status}`, snippet: (await res.text()).slice(0, 200) }, probes: [] };
+    }
+    feed = await res.json();
+  } catch (err) {
+    return { check: { ok: false, reason: `sale feed: ${err?.name === "TimeoutError" ? "timeout" : err.message}` }, probes: [] };
+  }
+
+  const now = Date.now();
+  const stored = await env.STATE.get("saleSeen", "json");
+  const seen = {};
+  for (const [k, t] of Object.entries(stored || {})) if (now - t < SEEN_TTL_MS) seen[k] = t;
+  const fresh = (feed.items || []).filter((i) => !(i.key in seen));
+
+  if (!stored) {
+    // First run: don't replay the last 2 hours, just say alerts are on.
+    for (const i of feed.items || []) seen[i.key] = now;
+    await telegram(env, "🔔 <b>Sale alerts are on</b>\nYou'll get a message for every slot hold, every reservation, holds that end unpaid, tours that sell out, the sale opening and closing, and any problem with a payment or booking.");
+    await env.STATE.put("saleSeen", JSON.stringify(seen));
+  } else if (fresh.length) {
+    const separate = fresh.slice(0, MAX_SEPARATE);
+    const rest = fresh.slice(MAX_SEPARATE);
+    for (const i of separate) if (await telegram(env, i.text)) seen[i.key] = now;
+    if (rest.length && (await telegram(env, rest.map((i) => i.text).join("\n\n—\n\n").slice(0, 4000)))) {
+      for (const i of rest) seen[i.key] = now;
+    }
+    await env.STATE.put("saleSeen", JSON.stringify(seen));
+  }
+
+  const probes = (feed.probes || []).map((p) => ({
+    id: p.id,
+    url: p.url,
+    fix: p.id.startsWith("www") ? CODEX.www : CODEX.admin,
+  }));
+  return { check: { ok: true, note: `${(feed.items || []).length} items, ${fresh.length} new` }, probes };
+}
+
 async function run(env) {
   // state: { [id]: { fails: number, since: ISO, alerted: boolean } }
   const prev = (await env.STATE.get("down", "json")) || {};
   const next = {};
+  const t0 = Date.now();
+  const sale = await saleFeed(env);
+  const saleFeedCheck = { id: "admin-sale-feed", url: SALE_FEED_URL, fix: CODEX.admin };
   const results = await Promise.all([
-    ...CHECKS.map(async (c) => ({ c, r: await probe(c) })),
+    { c: saleFeedCheck, r: { ...sale.check, ms: Date.now() - t0 } },
+    ...[...CHECKS, ...sale.probes].map(async (c) => ({ c, r: await probe(c) })),
     ...SERVICE_CHECKS.map(async (c) => {
       const t = Date.now();
       try {
