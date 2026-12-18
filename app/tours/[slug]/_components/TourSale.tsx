@@ -96,6 +96,8 @@ function TourSaleBooking({
           saleOpen={saleOpen}
           closedLabel={booking.closedLabel}
           holdMinutes={offer.holdMinutes}
+          saleName={offer.name}
+          paymentTerms={offer.paymentTerms}
           activeHold={booking.sheetHold}
           redirecting={booking.redirecting}
           announcement={booking.announcement}

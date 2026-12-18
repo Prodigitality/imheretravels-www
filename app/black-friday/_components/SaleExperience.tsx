@@ -151,6 +151,8 @@ export default function SaleExperience({
           saleOpen={saleOpen}
           closedLabel={closedLabel}
           holdMinutes={sale.holdMinutes}
+          saleName={sale.name}
+          paymentTerms={sale.paymentTerms}
           activeHold={sheetHold}
           redirecting={redirecting}
           announcement={announcement}

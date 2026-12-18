@@ -19,6 +19,7 @@ export default function SaleHero({
   showCta = true,
   startAt,
   endAt,
+  payLine,
 }: {
   title: string;
   subtitle: string;
@@ -35,6 +36,8 @@ export default function SaleHero({
   startAt?: string | null;
   /** Shown as a countdown while the sale is live, if an end date is set. */
   endAt?: string | null;
+  /** What is paid today, beside the CTA. Default: the reservation fee. */
+  payLine?: string;
 }) {
   const desktopSrc = bannerUrl || mobileBannerUrl || fallbackImage;
   const mobileSrc = mobileBannerUrl || bannerUrl || fallbackImage;
@@ -83,7 +86,7 @@ export default function SaleHero({
             <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
               <DealsCta />
               <p className="font-body text-b4-mobile text-white/75 md:text-b4-desktop">
-                {live ? "Pay just the reservation fee today." : "Pay just the reservation fee when it opens."}
+                {payLine ?? (live ? "Pay just the reservation fee today." : "Pay just the reservation fee when it opens.")}
               </p>
             </div>
           )}

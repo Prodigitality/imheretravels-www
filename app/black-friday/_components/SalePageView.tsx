@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Footer from "@/app/components/global/Footer";
-import { heroOfferLabel, percentOff, salePhase, statusLabel } from "@/lib/sale/ladder";
+import { formatBalanceDueDate, formatGBP, heroOfferLabel, percentOff, salePhase, statusLabel } from "@/lib/sale/ladder";
 import type { SalePageData } from "@/lib/sale/types";
 import HowItWorks from "./HowItWorks";
 import SaleExperience from "./SaleExperience";
@@ -29,7 +29,9 @@ export default function SalePageView({
   const phase = salePhase(sale, Date.parse(sale.availability.serverNow));
   const statusText = statusLabel(sale, phase);
   const percent = percentOff(sale.discountModel);
-  const faqs = saleFaqs(sale.holdMinutes, percent);
+  const terms = sale.paymentTerms;
+  const balanceDue = terms ? formatBalanceDueDate(terms.balanceDueDate) : null;
+  const faqs = saleFaqs(sale.holdMinutes, percent, { saleName: sale.name, paymentTerms: terms });
   const firstTour = sale.tours[0];
   const firstSlots = sale.availability.tours.find(
     (t) => t.tourPackageId === firstTour?.tourPackageId,
@@ -73,6 +75,7 @@ export default function SalePageView({
           showCta={sale.tours.length > 0}
           startAt={sale.startAt}
           endAt={sale.endAt}
+          payLine={terms ? `Pay a ${formatGBP(terms.depositGBP)} deposit today, the rest by ${balanceDue}.` : undefined}
         />
 
         {/* Resume banner (holder only) → How it works → the deals grid. */}
@@ -80,6 +83,7 @@ export default function SalePageView({
           <HowItWorks
             holdMinutes={sale.holdMinutes}
             percent={percent}
+            paymentTerms={terms}
             example={
               firstTour && firstSlots
                 ? { name: firstTour.displayName, originalPrice: firstTour.originalPrice, slots: firstSlots }
@@ -96,7 +100,7 @@ export default function SalePageView({
             <SaleFaqAccordion items={faqs} defaultOpen={0} />
           </div>
           <p className="mt-6 font-body text-b4-mobile text-dark-gray md:text-b4-desktop">
-            Black Friday bookings are non-refundable. Full details in our{" "}
+            {sale.name} bookings are non-refundable. Full details in our{" "}
             <Link href="/terms-and-conditions" className="font-medium text-midnight underline underline-offset-2 hover:text-crimson-red">
               Terms &amp; Conditions
             </Link>

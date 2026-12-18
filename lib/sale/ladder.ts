@@ -3,19 +3,33 @@
  * and the copy for party sizes. Shared by the server page and client components.
  */
 
-import type { PublicSaleAvailability, PublicSlot, PublicTourAvailability, SaleDiscountModel, SalePageData } from "./types";
+import type {
+  PublicSaleAvailability,
+  PublicSlot,
+  PublicTourAvailability,
+  SaleDiscountModel,
+  SalePageData,
+  SalePaymentTerms,
+} from "./types";
 import { MAX_PARTY_SIZE } from "./config";
 
-const gbp = new Intl.NumberFormat("en-GB", {
+const gbpWhole = new Intl.NumberFormat("en-GB", {
   style: "currency",
   currency: "GBP",
   minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+const gbpPence = new Intl.NumberFormat("en-GB", {
+  style: "currency",
+  currency: "GBP",
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-/** £1,699 (no pence unless the amount has them). */
+/** £1,699, or £649.50 when the amount has pence (never "£649.5"). */
 export function formatGBP(amount: number): string {
-  return gbp.format(amount);
+  const pence = Math.round(amount * 100);
+  return pence % 100 === 0 ? gbpWhole.format(pence / 100) : gbpPence.format(pence / 100);
 }
 
 // UTC, because a date key is the UTC day of the travel date.
@@ -44,17 +58,41 @@ export function formatDateRange(start: string, end: string | null): string {
 type SlotDiscount = Pick<PublicSlot, "discountGBP" | "discountPct">;
 
 /**
- * £ off `price` for one slot: its % of that price (whole pounds) for a percent
+ * £ off `price` for one slot: its % of that price (to the penny) for a percent
  * slot, else its fixed £. Same rule as the admin's slotDiscountGBP.
  */
 export function slotDiscountGBP(price: number, slot: SlotDiscount): number {
   const pct = slot.discountPct;
-  return typeof pct === "number" && pct > 0 ? Math.round((price * pct) / 100) : slot.discountGBP;
+  return typeof pct === "number" && pct > 0 ? Math.round(price * pct) / 100 : slot.discountGBP;
 }
 
 /** A slot's price on a given date: the date's price less the slot's discount (the admin's slotPrice). */
 export function datedSalePrice(datePriceGBP: number, slot: SlotDiscount): number {
   return Math.max(0, Math.round((datePriceGBP - slotDiscountGBP(datePriceGBP, slot)) * 100) / 100);
+}
+
+/**
+ * What one traveller pays today in a sale with fixed payment terms: the
+ * deposit, or the whole sale price when that is no more than the deposit.
+ * Same rule as the admin's init-payment.
+ */
+export function saleDepositFor(salePrice: number, terms: SalePaymentTerms): number {
+  return Math.min(terms.depositGBP, Math.max(0, salePrice));
+}
+
+const civilDay = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "Fri 22 Jan 2027" from "2027-01-22" (a civil date: no timezone shift). */
+export function formatBalanceDueDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  return civilDay.format(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).replace(/,/g, "");
 }
 
 /** The sale's flat percentage, or null for a tiered sale. */

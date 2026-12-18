@@ -27,6 +27,24 @@ export interface PublicSlot {
  */
 export type SaleDiscountModel = { type: "tiered" } | { type: "percent"; percent: number };
 
+/**
+ * public: the sale is advertised site-wide (nav item, promo strip, tour pages).
+ * private: link only. Its page works for anyone with the link; nothing else on
+ * the site points to it. Missing on older sales: public.
+ */
+export type SaleVisibility = "public" | "private";
+
+/**
+ * Fixed terms for a sale (admin Settings): each traveller pays `depositGBP`
+ * today (or the whole sale price when that is lower) and the balance by
+ * `balanceDueDate` (YYYY-MM-DD). Missing: the tour's reservation fee and the
+ * usual instalments.
+ */
+export interface SalePaymentTerms {
+  depositGBP: number;
+  balanceDueDate: string;
+}
+
 export interface PublicTourAvailability {
   tourPackageId: string;
   slots: PublicSlot[];
@@ -119,6 +137,8 @@ export interface SalePageData {
   holdMinutes: number;
   checkoutMode: SaleCheckoutMode;
   discountModel: SaleDiscountModel;
+  visibility: SaleVisibility;
+  paymentTerms: SalePaymentTerms | null;
   hero: {
     title: string;
     subtitle: string;

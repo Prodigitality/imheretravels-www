@@ -21,7 +21,9 @@ import type {
   SaleDiscountModel,
   SalePageData,
   SalePageTour,
+  SalePaymentTerms,
   SaleStatus,
+  SaleVisibility,
 } from "@/lib/sale/types";
 import { datedSalePrice, slotDiscountGBP } from "@/lib/sale/ladder";
 // Type-only: erased at build, so it doesn't evaluate firebase-admin eagerly.
@@ -70,6 +72,21 @@ function discountModelOf(raw: unknown): SaleDiscountModel {
   const r = (raw ?? {}) as RawDoc;
   const pct = num(r.percent);
   return r.type === "percent" && pct > 0 && pct <= 100 ? { type: "percent", percent: pct } : { type: "tiered" };
+}
+
+/** Mirrors the admin: only "private" is private; anything else (or missing) is public. */
+export function visibilityOf(raw: unknown): SaleVisibility {
+  return raw === "private" ? "private" : "public";
+}
+
+/** Fixed deposit + balance date, or null when unset or malformed (then the usual fee and instalments apply). */
+export function paymentTermsOf(raw: unknown): SalePaymentTerms | null {
+  const r = (raw ?? null) as RawDoc | null;
+  if (!r || typeof r !== "object") return null;
+  const depositGBP = num(r.depositGBP, NaN);
+  const balanceDueDate = str(r.balanceDueDate);
+  if (!(depositGBP > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(balanceDueDate)) return null;
+  return { depositGBP, balanceDueDate };
 }
 
 /** Same rule as the admin: held/paying with a future heldUntil → on hold. */
@@ -125,8 +142,9 @@ export function toPublicTourAvailability(
 
 /**
  * Whether the site-wide Black Friday nav item and promo strip should show:
- * only while a sale is public (live or paused), linking to its page at the
- * slug set in admin. Draft or ended hides them, so the nav never links to a
+ * only while a sale is public (live or paused, and not link-only), linking to
+ * its page at the slug set in admin. A private sale (link only, e.g. for an
+ * Instagram-only promo) never shows here, nor on tour pages. Draft or ended hides them, so the nav never links to a
  * 404. "Ended" includes a sale whose end time has passed while its status is
  * still live or paused: the sale page already treats that as ended and
  * redirects away, and tour pages must go back to regular prices. Errors hide
@@ -135,9 +153,11 @@ export function toPublicTourAvailability(
 export const getPublicSalePath = cache(async (): Promise<string | null> => {
   try {
     const { adminDb } = await import("@/lib/firebase-admin");
-    const q = await adminDb.collection(SALE_COLLECTION).where("status", "in", ["live", "paused"]).limit(10).get();
+    // No limit: a private sale must not crowd a public one out of the result.
+    const q = await adminDb.collection(SALE_COLLECTION).where("status", "in", ["live", "paused"]).get();
     const now = Date.now();
     const doc = q.docs.find((d) => {
+      if (visibilityOf(d.get("visibility")) === "private") return false;
       const endMs = toMs(d.get("endAt"));
       return endMs === null || now < endMs;
     });
@@ -152,8 +172,9 @@ export const getPublicSalePath = cache(async (): Promise<string | null> => {
 export const getOpenSaleTourSlugs = cache(async (): Promise<string[]> => {
   try {
     const { adminDb } = await import("@/lib/firebase-admin");
-    const q = await adminDb.collection(SALE_COLLECTION).where("status", "==", "live").limit(1).get();
-    const doc = q.docs[0];
+    // Filtered in code: a private (link-only) sale never tags nav tours.
+    const q = await adminDb.collection(SALE_COLLECTION).where("status", "==", "live").get();
+    const doc = q.docs.find((d) => visibilityOf(d.get("visibility")) !== "private");
     if (!doc || !isSaleOpen("live", toMs(doc.get("startAt")), toMs(doc.get("endAt")), Date.now())) return [];
     const inventory = await doc.ref.collection(INVENTORY_SUBCOLLECTION).get();
     const withPlaces = new Set(
@@ -312,6 +333,8 @@ async function loadSale(
         holdMinutes: num(raw.holdMinutes, 15) || 15,
         checkoutMode: (raw.checkoutMode === "manual" ? "manual" : "auto") as SaleCheckoutMode,
         discountModel: discountModelOf(raw.discountModel),
+        visibility: visibilityOf(raw.visibility),
+        paymentTerms: paymentTermsOf(raw.paymentTerms),
         hero: {
           title: str(hero.title) || str(raw.name, "Black Friday Sale"),
           subtitle: str(hero.subtitle),

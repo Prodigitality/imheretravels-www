@@ -141,6 +141,8 @@ export async function getMockSalePageData(opts: {
     holdMinutes: 15,
     checkoutMode: opts.mode === "manual" ? "manual" : "auto",
     discountModel: { type: "tiered" },
+    visibility: "public",
+    paymentTerms: null,
     hero: {
       title: "Black Friday Sale",
       subtitle:

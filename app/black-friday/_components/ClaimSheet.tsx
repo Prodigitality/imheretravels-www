@@ -13,6 +13,7 @@ import {
   slotDiscountGBP,
   formatCountdown,
   formatDateKey,
+  formatBalanceDueDate,
   formatDateRange,
   formatGBP,
   holdReference,
@@ -22,10 +23,11 @@ import {
   partyLabel,
   peopleLabel,
   pickSlots,
+  saleDepositFor,
   slotNames,
 } from "@/lib/sale/ladder";
 import type { ClaimResult } from "@/lib/sale/api";
-import type { PublicSlot, PublicTourAvailability, SaleHoldView, SalePageTour } from "@/lib/sale/types";
+import type { PublicSlot, PublicTourAvailability, SaleHoldView, SalePageTour, SalePaymentTerms } from "@/lib/sale/types";
 import EmailSuggestion from "@/app/components/global/EmailSuggestion";
 
 export type ActiveHold = {
@@ -197,6 +199,8 @@ export default function ClaimSheet({
   regularHref,
   closeLabel = "See other tours",
   initialDate,
+  saleName = "Black Friday",
+  paymentTerms = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -224,6 +228,10 @@ export default function ClaimSheet({
   closeLabel?: string;
   /** A travel date to start on (UTC ISO day), e.g. from the reservation form's sale prompt. */
   initialDate?: string;
+  /** The sale's name, for copy like "Black Friday slots". */
+  saleName?: string;
+  /** Fixed deposit + balance date: replaces the reservation fee and instalments. */
+  paymentTerms?: SalePaymentTerms | null;
 }) {
   const titleId = useId();
   const formId = useId();
@@ -285,10 +293,21 @@ export default function ClaimSheet({
   const total = picked.reduce((sum, s) => sum + s.salePrice, 0);
   const originalTotal = (chosen?.price ?? tour.originalPrice) * picked.length;
   const saved = Math.max(0, originalTotal - total);
-  const deposit = chosen?.deposit ?? tour.depositGBP;
-  const depositVaries = !chosen && !!tour.depositVaries;
-  const dueToday = deposit ? deposit * party : null;
-  const balance = dueToday !== null ? Math.max(0, total - dueToday) : null;
+  // Fixed-terms sale: each person pays the deposit (or their whole sale price
+  // when that is lower), whatever the date; otherwise the tour's reservation fee.
+  const deposit = paymentTerms ? paymentTerms.depositGBP : (chosen?.deposit ?? tour.depositGBP);
+  const depositVaries = !paymentTerms && !chosen && !!tour.depositVaries;
+  const dueToday = paymentTerms
+    ? picked.length
+      ? Math.round(picked.reduce((sum, s) => sum + saleDepositFor(s.salePrice, paymentTerms), 0) * 100) / 100
+      : paymentTerms.depositGBP * party
+    : deposit
+      ? deposit * party
+      : null;
+  const balance = dueToday !== null ? Math.max(0, Math.round((total - dueToday) * 100) / 100) : null;
+  const balanceDue = paymentTerms ? formatBalanceDueDate(paymentTerms.balanceDueDate) : null;
+  // Every picked slot costs no more than the deposit: it is paid in full today.
+  const paysInFull = !!paymentTerms && picked.length > 0 && picked.every((s) => s.salePrice <= paymentTerms.depositGBP);
   const soldOut = isSoldOut(availability);
   const canClaim = saleOpen && maxP > 0;
   const canHold = canClaim && !tooMany;
@@ -349,7 +368,7 @@ export default function ClaimSheet({
         {tour.displayName}
       </h2>
       <p className="mt-0.5 font-body text-b4-mobile text-dark-gray md:text-b4-desktop">
-        {[tour.durationLabel, "Black Friday slots"].filter(Boolean).join(" · ")}
+        {[tour.durationLabel, `${saleName} slots`].filter(Boolean).join(" · ")}
       </p>
     </>
   );
@@ -393,7 +412,7 @@ export default function ClaimSheet({
       <BottomSheet open={open} onClose={onClose} labelledBy={titleId} title={title}
         footer={<HeldFooter activeHold={activeHold} mock={mock} onTryAgain={onTryAgain} onClose={onClose} />}
       >
-        <HeldBody activeHold={activeHold} redirecting={redirecting} mock={mock} />
+        <HeldBody activeHold={activeHold} redirecting={redirecting} mock={mock} fixedTerms={!!paymentTerms} />
       </BottomSheet>
     );
   }
@@ -431,7 +450,7 @@ export default function ClaimSheet({
         <div className="mb-3 flex items-baseline justify-between gap-3 tabular-nums">
           <span className="font-body text-b4-mobile text-dark-gray md:text-b4-desktop">Due today</span>
           <span className="font-sans text-h6-mobile text-midnight md:text-h6-desktop">
-            {dueToday !== null ? `${depositVaries ? "From " : ""}${formatGBP(dueToday)}` : "Reservation fee"}
+            {dueToday !== null ? `${depositVaries ? "From " : ""}${formatGBP(dueToday)}` : paymentTerms ? "Deposit" : "Reservation fee"}
           </span>
         </div>
       )}
@@ -467,7 +486,9 @@ export default function ClaimSheet({
         </a>
       )}
       <p className="mt-3 text-center font-body text-b4-mobile text-dark-gray">
-        Black Friday bookings are non-refundable.{" "}
+        {paymentTerms
+          ? `The ${formatGBP(paymentTerms.depositGBP)} deposit is non-refundable, but it can be moved to another sale date.`
+          : `${saleName} bookings are non-refundable.`}{" "}
         <Link
           href="/terms-and-conditions"
           target="_blank"
@@ -662,7 +683,7 @@ export default function ClaimSheet({
                   Not enough sale slots for {peopleLabel(requested)}
                 </p>
                 <p className="mt-1 font-body text-b4-mobile text-dark-gray md:text-b4-desktop">
-                  Only {maxP} {maxP === 1 ? "slot is" : "slots are"} left at the Black Friday price. You can
+                  Only {maxP} {maxP === 1 ? "slot is" : "slots are"} left at the {saleName} price. You can
                   book everyone at the regular price instead.
                 </p>
               </div>
@@ -752,7 +773,11 @@ export default function ClaimSheet({
                 </span>
               </div>
               <p className="mt-1 font-body text-b4-mobile text-dark-gray">
-                {depositVaries
+                {paymentTerms
+                  ? paysInFull
+                    ? "Paid in full today: the sale price is no more than the deposit."
+                    : `Deposit (${formatGBP(paymentTerms.depositGBP)} per person)`
+                  : depositVaries
                   ? saleDates.length > 0
                     ? "Reservation fee. The exact amount depends on your travel date."
                     : "Reservation fee. The exact amount depends on the travel date you pick in the next step."
@@ -760,11 +785,17 @@ export default function ClaimSheet({
                     ? `Reservation fee (${formatGBP(deposit)} × ${party})`
                     : "Reservation fee — shown in the next step"}
               </p>
-              <p className="mt-2 font-body text-b4-mobile text-midnight">
-                {balance !== null && !depositVaries
-                  ? `Balance of ${formatGBP(balance)} in instalments at the sale price.`
-                  : "The balance is paid in instalments at the sale price."}
-              </p>
+              {!paysInFull && (
+                <p className="mt-2 font-body text-b4-mobile text-midnight">
+                  {balanceDue
+                    ? balance !== null && picked.length > 0
+                      ? `Balance of ${formatGBP(balance)} by ${balanceDue}.`
+                      : `The balance is due by ${balanceDue}.`
+                    : balance !== null && !depositVaries
+                      ? `Balance of ${formatGBP(balance)} in instalments at the sale price.`
+                      : "The balance is paid in instalments at the sale price."}
+                </p>
+              )}
             </div>
           </section>
         )}
@@ -879,10 +910,13 @@ function HeldBody({
   activeHold,
   redirecting,
   mock,
+  fixedTerms = false,
 }: {
   activeHold: ActiveHold;
   redirecting: boolean;
   mock: boolean;
+  /** The sale has a fixed deposit, not the reservation fee. */
+  fixedTerms?: boolean;
 }) {
   const remaining = useRemaining(activeHold);
   const { hold } = activeHold;
@@ -947,7 +981,7 @@ function HeldBody({
         <p className="mt-4 text-center font-body text-b2-mobile text-midnight md:text-b4-desktop" role="status">
           {redirecting
             ? "Taking you to booking…"
-            : "Continue to booking to choose your travel date and pay the reservation fee."}
+            : `Continue to booking to choose your travel date and pay the ${fixedTerms ? "deposit" : "reservation fee"}.`}
           {mock && " (Dev mock: auto-redirect is off.)"}
         </p>
       ) : (

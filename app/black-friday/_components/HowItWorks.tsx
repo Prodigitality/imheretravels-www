@@ -1,8 +1,8 @@
 "use client";
 
 import { motion, useReducedMotion, type Variants } from "framer-motion";
-import { formatGBP } from "@/lib/sale/ladder";
-import type { PublicSlot } from "@/lib/sale/types";
+import { formatBalanceDueDate, formatGBP } from "@/lib/sale/ladder";
+import type { PublicSlot, SalePaymentTerms } from "@/lib/sale/types";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 /** Bars shown in the ladder example; longer ladders end in a "+N more" cap. */
@@ -22,11 +22,14 @@ export default function HowItWorks({
   holdMinutes,
   percent = null,
   example,
+  paymentTerms = null,
 }: {
   holdMinutes: number;
   /** Flat-percentage sale: every slot the same % off, so no price ladder to show. */
   percent?: number | null;
   example?: { name: string; originalPrice: number; slots: PublicSlot[] };
+  /** Fixed deposit + balance date instead of the reservation fee and instalments. */
+  paymentTerms?: SalePaymentTerms | null;
 }) {
   const exampleSlot = example?.slots.find((s) => s.state !== "sold") ?? example?.slots[0];
   const reduce = useReducedMotion() ?? false;
@@ -40,10 +43,15 @@ export default function HowItWorks({
       title: `Hold your slots for ${holdMinutes} min`,
       body: "Enter your email and we keep them just for you while you book. Only you see the timer.",
     },
-    {
-      title: "Pay the reservation fee",
-      body: "Choose your travel date and pay the reservation fee. The rest is paid in instalments at the sale price.",
-    },
+    paymentTerms
+      ? {
+          title: `Pay a ${formatGBP(paymentTerms.depositGBP)} deposit`,
+          body: `Choose your travel date and pay ${formatGBP(paymentTerms.depositGBP)} per person (or the full sale price, if it's less). The rest is due by ${formatBalanceDueDate(paymentTerms.balanceDueDate)}.`,
+        }
+      : {
+          title: "Pay the reservation fee",
+          body: "Choose your travel date and pay the reservation fee. The rest is paid in instalments at the sale price.",
+        },
   ];
 
   const list: Variants = { hidden: {}, show: { transition: { staggerChildren: reduce ? 0 : 0.14 } } };

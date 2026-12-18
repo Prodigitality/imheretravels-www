@@ -70,9 +70,15 @@ export async function generateMetadata({
   if (result.kind === "not_found") return { robots: { index: false } };
 
   const sale = result.kind === "ok" ? result.sale : null;
-  const indexable = !mock && sale?.status === "live";
+  // A private (link-only) sale is never indexed: it is shared by link, not found by search.
+  const indexable = !mock && sale?.status === "live" && sale.visibility !== "private";
   // Admin "SEO & sharing" overrides win; otherwise fall back to the hero.
-  const description = sale?.seo.description || sale?.hero.subtitle || DESCRIPTION;
+  const description =
+    sale?.seo.description ||
+    sale?.hero.subtitle ||
+    (sale && sale.name !== TITLE
+      ? `${sale.name} on I'm Here Travels: a few discounted places per small-group tour. Hold yours for ${sale.holdMinutes} minutes while you book.`
+      : DESCRIPTION);
   const source = sale ? saleShareImageSource(sale) : null;
   // A same-site 1200×630 JPEG of that image: WhatsApp/Messenger drop the
   // preview for the admin's Firebase-hosted WebP banners.
@@ -144,7 +150,7 @@ export default async function RootSlugPage({ params, searchParams }: { params: P
       <>
         <main className="flex-1">
           <SaleHero
-            title="Black Friday Sale"
+            title="Sale"
             subtitle="We can't load the sale right now. Please refresh in a moment — your chance at a slot isn't gone."
             statusText="Temporarily unavailable"
             phase="paused"

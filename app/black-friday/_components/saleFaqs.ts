@@ -1,8 +1,17 @@
+import { formatBalanceDueDate, formatGBP } from "@/lib/sale/ladder";
+import type { SalePaymentTerms } from "@/lib/sale/types";
+
 /**
  * Sale FAQ copy. Answers may use `[text](url)` links (rendered by FaqAccordion).
  * `percent` set = a flat-percentage sale (every slot the same % off), else tiered.
  */
-export function saleFaqs(holdMinutes: number, percent: number | null = null): { q: string; a: string }[] {
+export function saleFaqs(
+  holdMinutes: number,
+  percent: number | null = null,
+  opts: { saleName?: string; paymentTerms?: SalePaymentTerms | null } = {},
+): { q: string; a: string }[] {
+  const saleName = opts.saleName || "Black Friday";
+  const terms = opts.paymentTerms ?? null;
   const slotsFaqs = percent
     ? [
         {
@@ -32,15 +41,17 @@ export function saleFaqs(holdMinutes: number, percent: number | null = null): { 
     },
     {
       q: "Can I pick my travel date?",
-      a: "Yes. You choose your date in the next step, from any available date of that tour.",
+      a: "Yes. You choose your date from the tour's available dates in the sale.",
     },
     {
       q: "What do I pay today?",
-      a: "Just the tour's reservation fee for each person in your party. The rest of the sale price is paid in instalments before you travel.",
+      a: terms
+        ? `A ${formatGBP(terms.depositGBP)} deposit for each person in your party (or the full sale price, if it's less). The rest of the sale price is due by ${formatBalanceDueDate(terms.balanceDueDate)}.`
+        : "Just the tour's reservation fee for each person in your party. The rest of the sale price is paid in instalments before you travel.",
     },
     {
       q: "Is it refundable?",
-      a: "No. Black Friday bookings are non-refundable, as set out in our [Terms & Conditions](/terms-and-conditions). Please make sure of your plans before you book.",
+      a: `No. ${saleName} bookings are non-refundable, as set out in our [Terms & Conditions](/terms-and-conditions). Please make sure of your plans before you book.`,
     },
     {
       q: "What if the timer runs out?",
