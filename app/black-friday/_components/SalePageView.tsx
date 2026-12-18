@@ -100,7 +100,10 @@ export default function SalePageView({
             <SaleFaqAccordion items={faqs} defaultOpen={0} />
           </div>
           <p className="mt-6 font-body text-b4-mobile text-dark-gray md:text-b4-desktop">
-            {sale.name} bookings are non-refundable. Full details in our{" "}
+            {terms
+              ? `The ${formatGBP(terms.depositGBP)} deposit is non-refundable, but it can be moved to another sale date.`
+              : `${sale.name} bookings are non-refundable.`}{" "}
+            Full details in our{" "}
             <Link href="/terms-and-conditions" className="font-medium text-midnight underline underline-offset-2 hover:text-crimson-red">
               Terms &amp; Conditions
             </Link>

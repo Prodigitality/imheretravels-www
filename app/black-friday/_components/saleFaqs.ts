@@ -51,7 +51,9 @@ export function saleFaqs(
     },
     {
       q: "Is it refundable?",
-      a: `No. ${saleName} bookings are non-refundable, as set out in our [Terms & Conditions](/terms-and-conditions). Please make sure of your plans before you book.`,
+      a: terms
+        ? `No. The ${formatGBP(terms.depositGBP)} deposit is non-refundable, but if your plans change we can move it to another date that's part of the ${saleName}. Just [contact us](/contact-us). Full details are in our [Terms & Conditions](/terms-and-conditions).`
+        : `No. ${saleName} bookings are non-refundable, as set out in our [Terms & Conditions](/terms-and-conditions). Please make sure of your plans before you book.`,
     },
     {
       q: "What if the timer runs out?",
