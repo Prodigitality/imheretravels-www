@@ -1,7 +1,8 @@
 // Uptime monitor for www + admin. Runs every minute (Cron Trigger).
 // Sends one Telegram message when a check goes down and one when it recovers.
 // Which checks are currently down is kept in KV (key "down").
-// Also relays sale alerts from admin (see "Sale alerts" below).
+// Also relays sale alerts from admin (see "Sale alerts" below) and watches
+// Stripe with a read-only key (see "Stripe" below).
 
 // Codex environment per site: the alert's "Fix in Codex" link opens it.
 const CODEX = {
@@ -206,7 +207,10 @@ async function saleFeed(env) {
   } else if (fresh.length) {
     const separate = fresh.slice(0, MAX_SEPARATE);
     const rest = fresh.slice(MAX_SEPARATE);
-    for (const i of separate) if (await telegram(env, i.text)) seen[i.key] = now;
+    for (const i of separate) {
+      const text = i.stripeIntentId && env.STRIPE_READ_KEY ? `${i.text}\n${await stripeDetails(env, i.stripeIntentId)}` : i.text;
+      if (await telegram(env, text)) seen[i.key] = now;
+    }
     if (rest.length && (await telegram(env, rest.map((i) => i.text).join("\n\n—\n\n").slice(0, 4000)))) {
       for (const i of rest) seen[i.key] = now;
     }
@@ -221,6 +225,192 @@ async function saleFeed(env) {
   return { check: { ok: true, note: `${(feed.items || []).length} items, ${fresh.length} new` }, probes };
 }
 
+// ─── Stripe (read-only key) ─────────────────────────────────────────────────
+// Secret STRIPE_READ_KEY: a restricted live key that can only read
+// PaymentIntents, Charges and Refunds. Two uses:
+//  1. Problem items from the sale feed that carry stripeIntentId get the
+//     payment's Stripe details appended (amount, status, card, decline reason,
+//     refund, dispute) before they're sent.
+//  2. The watcher: every run, list successful payments from the last few hours
+//     straight from Stripe and ask admin (POST /api/monitor/stripe-check, same
+//     SALE_MONITOR_KEY) whether it has a record of each. A payment admin doesn't
+//     know (Payment Link, Dashboard charge, failed webhook) or a paid
+//     reservation without a booking is sent once. Seen ids are kept in KV
+//     "stripeSeen". This works even when admin's own webhook or key is broken.
+
+const STRIPE_CHECK_URL = "https://admin.imheretravels.com/api/monitor/stripe-check";
+const STRIPE_WINDOW_S = 3 * 60 * 60; // payments created in the last 3 h (< SEEN_TTL_MS)
+const STRIPE_SETTLE_MS = 3 * 60_000; // give admin's payment webhook time to land first
+const STRIPE_UNCHECKED_ALERT_MS = 15 * 60_000; // admin not answering: tell after this long
+const STRIPE_MAX_PAGES = 3; // 100 payments per page
+
+async function stripeGet(env, path) {
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    headers: { authorization: `Bearer ${env.STRIPE_READ_KEY}`, "stripe-version": "2024-06-20" },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error?.message || `Stripe HTTP ${res.status}`);
+  return body;
+}
+
+const money = (minor, currency = "gbp") =>
+  `${String(currency).toLowerCase() === "gbp" ? "£" : `${String(currency).toUpperCase()} `}${(Number(minor || 0) / 100).toFixed(2)}`;
+
+const PI_STATUS = {
+  succeeded: "paid",
+  processing: "processing",
+  requires_payment_method: "not paid (card failed or never entered)",
+  requires_action: "waiting on 3-D Secure",
+  requires_confirmation: "not submitted",
+  requires_capture: "authorised, not captured",
+  canceled: "cancelled",
+};
+
+function clock(ms) {
+  const f = (tz) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+  const day = new Date(ms).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
+  return `${day} ${f("Europe/London")} UK (${f("Asia/Manila")} PHT)`;
+}
+
+function cardText(charge) {
+  const pm = charge?.payment_method_details;
+  if (!pm) return null;
+  if (pm.card) return `${pm.card.brand ? pm.card.brand[0].toUpperCase() + pm.card.brand.slice(1) : "Card"} ••${pm.card.last4}`;
+  return pm.type || null;
+}
+
+/** Lines describing one payment, for appending to an alert. Never throws. */
+async function stripeDetails(env, intentId) {
+  try {
+    const pi = await stripeGet(env, `payment_intents/${encodeURIComponent(intentId)}?expand[]=latest_charge`);
+    const ch = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    const lines = [
+      `💳 <b>Stripe:</b> ${money(pi.amount, pi.currency)} · ${esc(PI_STATUS[pi.status] || pi.status)}` +
+        (cardText(ch) ? ` · ${esc(cardText(ch))}` : ""),
+    ];
+    const err = pi.last_payment_error;
+    if (err && pi.status !== "succeeded") {
+      const code = [err.code, err.decline_code].filter(Boolean).join(" / ");
+      lines.push(`✖ ${esc(code || err.type || "error")}${err.message ? `: ${esc(err.message)}` : ""}`);
+    }
+    if (ch?.outcome?.risk_level && !["normal", "not_assessed", "unknown"].includes(ch.outcome.risk_level)) {
+      lines.push(`🛡 Radar risk: ${esc(ch.outcome.risk_level)}`);
+    }
+    if (ch?.amount_refunded > 0) {
+      let status = "";
+      try {
+        const refunds = await stripeGet(env, `refunds?payment_intent=${encodeURIComponent(intentId)}&limit=10`);
+        const st = [...new Set((refunds.data || []).map((r) => r.status))];
+        if (st.length) status = ` (refund ${st.join(", ")})`;
+      } catch {}
+      lines.push(`↩️ Refunded ${money(ch.amount_refunded, pi.currency)} of ${money(pi.amount_received || pi.amount, pi.currency)}${esc(status)}`);
+    }
+    if (ch?.disputed) lines.push("⚠️ <b>Disputed</b>");
+    return lines.join("\n");
+  } catch (err) {
+    return `💳 Stripe lookup failed: ${esc(err.message)}`;
+  }
+}
+
+function stripePaymentText(pi, title, result) {
+  const ch = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+  const who = [ch?.billing_details?.name, ch?.billing_details?.email || pi.receipt_email || pi.metadata?.email]
+    .filter(Boolean)
+    .map(esc)
+    .join(" · ");
+  return [
+    `🚨 <b>${esc(title)}</b>`,
+    `${money(pi.amount_received || pi.amount, pi.currency)}${cardText(ch) ? ` · ${esc(cardText(ch))}` : ""} · ${esc(clock(pi.created * 1000))}`,
+    who || "(no name or email on the payment)",
+    pi.description ? esc(pi.description) : "No description",
+    result?.problem ? esc(result.problem) : "",
+    result?.recordId ? `Admin payment record: ${esc(result.recordId)}` : "",
+    `<a href="https://dashboard.stripe.com/payments/${esc(pi.id)}">Open in Stripe</a>`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function stripeWatch(env) {
+  if (!env.STRIPE_READ_KEY) return { ok: true, note: "STRIPE_READ_KEY not set, skipped" };
+  const now = Date.now();
+  const payments = [];
+  try {
+    let after = null;
+    for (let page = 0; page < STRIPE_MAX_PAGES; page++) {
+      const q =
+        `payment_intents?limit=100&created[gte]=${Math.floor(now / 1000) - STRIPE_WINDOW_S}` +
+        `&expand[]=data.latest_charge${after ? `&starting_after=${after}` : ""}`;
+      const list = await stripeGet(env, q);
+      payments.push(...(list.data || []));
+      if (!list.has_more || !list.data?.length) break;
+      after = list.data[list.data.length - 1].id;
+    }
+  } catch (err) {
+    return { ok: false, reason: `Stripe: ${err.message}` };
+  }
+
+  const stored = (await env.STATE.get("stripeSeen", "json")) || {};
+  const seen = {};
+  for (const [k, t] of Object.entries(stored)) if (now - t < SEEN_TTL_MS) seen[k] = t;
+  let changed = Object.keys(seen).length !== Object.keys(stored).length;
+
+  const due = [];
+  for (const pi of payments) {
+    if (pi.status !== "succeeded" || now - pi.created * 1000 < STRIPE_SETTLE_MS || `pi:${pi.id}` in seen) continue;
+    const ch = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    if (ch && ch.amount_refunded > 0 && ch.amount_refunded >= (pi.amount_received || pi.amount)) {
+      seen[`pi:${pi.id}`] = now; // fully refunded: nothing to follow up
+      changed = true;
+      continue;
+    }
+    due.push(pi);
+  }
+
+  let outcome = { ok: true, note: `${payments.length} payments in ${STRIPE_WINDOW_S / 3600} h, ${due.length} to check` };
+  if (due.length) {
+    let results = null;
+    try {
+      const res = await fetch(STRIPE_CHECK_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-monitor-key": env.SALE_MONITOR_KEY || "", "user-agent": "iht-uptime-monitor" },
+        body: JSON.stringify({ payments: due.slice(0, 50).map((pi) => ({ id: pi.id, docId: pi.metadata?.stripe_payment_doc_id || null })) }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        cf: { cacheTtl: 0 },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      results = (await res.json()).results || {};
+    } catch (err) {
+      outcome = { ok: false, reason: `stripe-check: ${err?.name === "TimeoutError" ? "timeout" : err.message}` };
+    }
+
+    for (const pi of due) {
+      if (results) {
+        const r = results[pi.id];
+        if (!r) continue; // over the per-call cap: next run
+        if (r.problem) {
+          const title = r.known ? "Stripe payment needs a look" : "Stripe payment with no record in admin";
+          if (!(await telegram(env, stripePaymentText(pi, title, r)))) continue;
+        }
+        seen[`pi:${pi.id}`] = now;
+        changed = true;
+      } else if (now - pi.created * 1000 >= STRIPE_UNCHECKED_ALERT_MS && !(`unchecked:${pi.id}` in seen)) {
+        // Admin isn't answering: say what Stripe took; the normal check still
+        // runs once admin is back (different key).
+        const text = stripePaymentText(pi, "Stripe payment I couldn't check: admin isn't answering", null);
+        if (await telegram(env, text)) {
+          seen[`unchecked:${pi.id}`] = now;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) await env.STATE.put("stripeSeen", JSON.stringify(seen));
+  return outcome;
+}
+
 async function run(env) {
   // state: { [id]: { fails: number, since: ISO, alerted: boolean } }
   const prev = (await env.STATE.get("down", "json")) || {};
@@ -228,8 +418,12 @@ async function run(env) {
   const t0 = Date.now();
   const sale = await saleFeed(env);
   const saleFeedCheck = { id: "admin-sale-feed", url: SALE_FEED_URL, fix: CODEX.admin };
+  const t1 = Date.now();
+  const stripe = await stripeWatch(env);
+  const stripeCheck = { id: "stripe-watch", url: STRIPE_CHECK_URL, fix: CODEX.admin };
   const results = await Promise.all([
-    { c: saleFeedCheck, r: { ...sale.check, ms: Date.now() - t0 } },
+    { c: saleFeedCheck, r: { ...sale.check, ms: t1 - t0 } },
+    { c: stripeCheck, r: { ...stripe, ms: Date.now() - t1 } },
     ...[...CHECKS, ...sale.probes].map(async (c) => ({ c, r: await probe(c) })),
     ...SERVICE_CHECKS.map(async (c) => {
       const t = Date.now();

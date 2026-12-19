@@ -14,3 +14,6 @@ id = "c4ae4490263f4bb7a6b7b4b68aa87580"
 #   GCP_SA_KEY (optional: JSON key of a prod service account with roles/browser)
 #   SALE_MONITOR_KEY (optional: same value as admin's Vercel env SALE_MONITOR_KEY;
 #     turns on sale alerts from admin /api/monitor/sale-feed)
+#   STRIPE_READ_KEY (optional: restricted live Stripe key, read-only on
+#     PaymentIntents/Charges/Refunds; adds Stripe details to problem alerts and
+#     turns on the Stripe watcher, which asks admin /api/monitor/stripe-check)

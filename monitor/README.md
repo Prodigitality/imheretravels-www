@@ -13,6 +13,15 @@ app; deployed separately to the accounts@prodigitality.net Cloudflare account.
 - Also checks: GCP + Firebase status feeds (active incidents on products we use)
   and prod billing (`imheretravels-a3f81`) via optional secret `GCP_SA_KEY`
   (service account with roles/browser only)
+- Sale alerts: relays admin `/api/monitor/sale-feed` (secret `SALE_MONITOR_KEY`,
+  same value as admin's Vercel env). KV key `saleSeen`.
+- Stripe (optional secret `STRIPE_READ_KEY`, a restricted read-only live key):
+  problem alerts get the payment's Stripe details, and every run lists
+  successful payments from the last 3 h and asks admin
+  `/api/monitor/stripe-check` whether it has a record of each. Unknown payments
+  (Payment Links, Dashboard charges, failed webhooks) and paid reservations
+  without a booking are sent once. Fully refunded payments are skipped.
+  KV key `stripeSeen`.
 
 ```bash
 cd monitor
