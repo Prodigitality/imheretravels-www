@@ -98,8 +98,8 @@ export default function ConsentBanner() {
 
         <p className="font-body text-b2-mobile md:text-b2-desktop text-midnight sm:pr-4">
           {manageMode
-            ? "Update your cookie preferences. You can accept or reject analytics cookies at any time."
-            : "We use cookies to measure site traffic and improve your experience."}{" "}
+            ? "Update your cookie preferences. You can accept or reject analytics and advertising cookies at any time."
+            : "We use cookies to measure site traffic, improve your experience and show you relevant ads."}{" "}
           Read our{" "}
           <Link href="/privacy-policy" className="text-crimson-red underline">
             Privacy Policy
