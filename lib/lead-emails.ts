@@ -4,6 +4,10 @@
  *    WaveX follows the ad campaigns). Reply-To is the customer. Subjects stay
  *    "Tour Enquiry: <tour>" / "New Website Enquiry" so inbox filters keep working.
  *  - customer receipt: we've got it, a copy of what they sent, how we'll reply.
+ *    Signed by Bella, except tour enquiries from the Meta ads (utm_source=meta),
+ *    which Jay at WaveX answers (2026-12-22): those come from jay@ with replies
+ *    to jay@. Still sent through Bella's Gmail account, so jay@ must be a "Send
+ *    mail as" address there, or Gmail swaps the address back to bella@.
  * Both carry "Reference: <enquiry id>": admin's "View in Gmail" searches for it,
  * so staff can reply inside the customer's receipt thread.
  * Same branded layout as the Work With Us emails (lib/email-layout.ts).
@@ -15,6 +19,31 @@ import { utmRows, type Utm } from "@/lib/analytics/utm";
 
 /** The Gmail account the emails go out from (and where customer replies land). */
 export const LEAD_SENDER = "bella@imheretravels.com";
+
+/** Who signs the customer receipt. */
+interface ReceiptSender {
+  name: string;
+  address: string;
+  signOff: string;
+}
+
+const BELLA: ReceiptSender = {
+  name: "Bella | I'm Here Travels",
+  address: LEAD_SENDER,
+  signOff: "Bella and the I'm Here Travels team",
+};
+
+const JAY: ReceiptSender = {
+  name: "Jay | I'm Here Travels",
+  address: "jay@imheretravels.com",
+  signOff: "Jay and the I'm Here Travels team",
+};
+
+/** Tour enquiries from the Meta ads are answered by Jay (WaveX); everything else by Bella. */
+export function receiptSenderFor(s: Pick<LeadSummary, "form" | "utm">): ReceiptSender {
+  const source = s.utm?.utm_source?.trim().toLowerCase();
+  return s.form === "tour_enquiry" && source === "meta" ? JAY : BELLA;
+}
 
 const ADMIN_BASE_URL = process.env.ADMIN_BASE_URL || "https://admin.imheretravels.com";
 const SITE_URL = "https://www.imheretravels.com";
@@ -103,6 +132,7 @@ ${s.id ? `<p style="margin:12px 0 0 0;font-size:12px;color:#959595;">Reference: 
 export function buildLeadCustomerEmail(s: LeadSummary): MailMessage {
   const isEnquiry = s.form === "tour_enquiry";
   const tourUrl = tourUrlOf(s);
+  const sender = receiptSenderFor(s);
   const what = isEnquiry ? "enquiry" : "message";
   const intro = isEnquiry
     ? `We're glad you're interested in ${s.tourName || "travelling with us"}. Our team will get back to you by email or WhatsApp soon.`
@@ -115,7 +145,7 @@ export function buildLeadCustomerEmail(s: LeadSummary): MailMessage {
 ${isEnquiry && tourUrl ? `<p style="margin:0 0 28px 0;">${button(tourUrl, `View ${s.tourName || "the tour"}`)}</p>` : ""}
 <p style="margin:0 0 8px 0;font-weight:bold;">A copy of what you sent us</p>
 ${rowsTable(sentRows(s))}
-<p style="margin:24px 0 0 0;">Warm regards,<br/>Bella and the I'm Here Travels team</p>
+<p style="margin:24px 0 0 0;">Warm regards,<br/>${escapeHtml(sender.signOff)}</p>
 <p style="margin:16px 0 0 0;font-size:12px;color:#959595;">You're getting this because you sent us ${isEnquiry ? "an" : "a"} ${what} at <a href="${SITE_URL}" style="color:#959595;">imheretravels.com</a>.${s.id ? ` Reference: ${escapeHtml(s.id)}` : ""}</p>`);
 
   const text = [
@@ -129,14 +159,14 @@ ${rowsTable(sentRows(s))}
     "",
     rowsText(sentRows(s)),
     "Warm regards,",
-    "Bella and the I'm Here Travels team",
+    sender.signOff,
     s.id ? `\nReference: ${s.id}` : "",
   ].join("\n");
 
   return {
     to: formatAddress(s.fullName, s.email),
-    from: formatAddress("Bella | I'm Here Travels", LEAD_SENDER),
-    replyTo: LEAD_SENDER,
+    from: formatAddress(sender.name, sender.address),
+    replyTo: sender.address,
     subject: isEnquiry
       ? `We've received your enquiry${s.tourName ? ` about ${s.tourName}` : ""} – I'm Here Travels`
       : "We've received your message – I'm Here Travels",
