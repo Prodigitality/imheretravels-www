@@ -147,6 +147,7 @@ function DesktopDropdown({
       el.style.transform = `translateX(${dx}px)`;
     };
     measure();
+    document.fonts?.ready.then(measure); // the nav shifts when the brand font arrives
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [isOpen]);
@@ -215,6 +216,7 @@ export default function Header({
   hostLinks = [],
   destinationLinks = [],
   salePath = null,
+  signInHref = null,
 }: {
   tourLinks?: NavLink[];
   hostedTourLinks?: NavLink[];
@@ -222,6 +224,8 @@ export default function Header({
   destinationLinks?: NavLink[];
   /** Black Friday nav item + promo strip: set only while the sale is live or paused. */
   salePath?: string | null;
+  /** The customer portal; null until it is live. */
+  signInHref?: string | null;
 }) {
   const navItems = useMemo<NavItem[]>(() => {
     // Black Friday sale — shown while the sale is public (layout reads its status);
@@ -451,6 +455,15 @@ export default function Header({
         </nav>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* A plain <a>: the portal is another app (lib/portal.ts). On phones it is in the menu. */}
+          {signInHref && (
+            <a
+              href={signInHref}
+              className="hidden items-center justify-center whitespace-nowrap rounded-full border border-midnight px-5 py-2.5 font-body font-medium text-b4-mobile text-midnight transition-colors hover:bg-light-grey sm:inline-flex sm:py-3 lg:text-b4-desktop"
+            >
+              Sign in
+            </a>
+          )}
           <Link
             href="/contact-us"
             onClick={closeMenu}
@@ -485,6 +498,16 @@ export default function Header({
           >
             <nav className="mx-auto w-full max-w-7xl overflow-y-auto overscroll-contain px-4 pb-6 pt-2 sm:px-6 max-h-[calc(100dvh-72px)]">
               <ul className="flex flex-col divide-y divide-light-grey">
+                {signInHref && (
+                  <li className="sm:hidden">
+                    <a
+                      href={signInHref}
+                      className="block py-4 font-body text-b2-mobile text-midnight transition-colors hover:text-crimson-red"
+                    >
+                      Sign in
+                    </a>
+                  </li>
+                )}
                 {navItems.map((item) => {
                   const itemKey = item.href ?? item.label;
                   if (!item.dropdown) {
