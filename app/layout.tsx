@@ -3,6 +3,7 @@ import { getOpenSaleTourSlugs, getPublicSalePath } from "@/lib/sale-firestore";
 import { BLACK_FRIDAY_PROMO_ON } from "@/lib/sale/config";
 import "./globals.css";
 import Header from "@/app/components/global/Header";
+import { signInHref } from "@/lib/portal";
 import GoogleTagManager, {
   GoogleTagManagerNoScript,
 } from "@/app/components/global/GoogleTagManager";
@@ -239,6 +240,7 @@ export default async function RootLayout({
           hostLinks={hostLinks}
           destinationLinks={destinationLinks}
           salePath={salePath}
+          signInHref={signInHref()}
         />
         {children}
         <ConsentBanner />

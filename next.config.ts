@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { fileURLToPath } from "node:url";
 import { getAllTourSlugs } from "./data/tours";
 import publicAssets from "./data/public-assets.json";
+import { portalOrigin } from "./lib/portal";
 
 // Safeguard: without NEXT_PUBLIC_GTM_ID a build ships with no Tag Manager, no
 // cookie banner and no Meta pixel, and nothing else looks wrong. That happened
@@ -58,6 +59,15 @@ const nextConfig: NextConfig = {
         hostname: "*.googleusercontent.com",
       },
     ],
+  },
+  // The customer portal (its own Vercel project) at www.imheretravels.com/account.
+  async rewrites() {
+    const portal = portalOrigin();
+    if (!portal) return [];
+    return [
+      { source: "/account", destination: `${portal}/account` },
+      { source: "/account/:path*", destination: `${portal}/account/:path*` },
+    ];
   },
   async redirects() {
     return [
