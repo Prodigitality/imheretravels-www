@@ -83,7 +83,8 @@ export default function NewsletterForm({
       </p>
       {status === "success" && (
         <p className="font-body text-b4-desktop text-spring-green">
-          Thanks for subscribing!
+          Thanks for subscribing! If you unsubscribed before, check your inbox for an email to
+          confirm.
         </p>
       )}
       {status === "error" && errorMessage && (

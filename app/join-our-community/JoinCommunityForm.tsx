@@ -163,7 +163,8 @@ export default function JoinCommunityForm() {
 
       {status === "success" && (
         <p className="font-body text-b2-mobile text-spring-green md:text-b2-desktop">
-          Thanks for subscribing! Welcome to the community.
+          Thanks for subscribing! Welcome to the community. If you unsubscribed before, check your
+          inbox for an email to confirm.
         </p>
       )}
       {status === "error" && errorMessage && (

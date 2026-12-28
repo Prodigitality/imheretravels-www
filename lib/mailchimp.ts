@@ -26,8 +26,17 @@ type SubscribeParams = {
   tag: string;
 };
 
+/** "undeliverable": Mailchimp stopped sending to the address after bounces. */
+export type SubscribeResult = "subscribed" | "confirmation_sent" | "undeliverable";
+
 /**
  * Upserts a contact into the Mailchimp audience and tags it by source.
+ *
+ * `status_if_new` leaves an existing contact's status alone, so someone who
+ * unsubscribed before would stay unsubscribed. They are set to `pending`, which
+ * makes Mailchimp email them a link to confirm. Never straight to `subscribed`:
+ * the forms are public, so anyone could undo another person's unsubscribe.
+ *
  * Throws on failure — callers for whom this is a secondary side effect
  * (contact/personalized-tours forms) should catch and log rather than let
  * it block the primary action; the dedicated newsletter route should let
@@ -38,7 +47,7 @@ export async function subscribeToMailchimp({
   firstName,
   lastName,
   tag,
-}: SubscribeParams): Promise<void> {
+}: SubscribeParams): Promise<SubscribeResult> {
   const apiKey = process.env.MAILCHIMP_API_KEY;
   if (!apiKey) throw new Error("MAILCHIMP_API_KEY is not configured.");
 
@@ -67,6 +76,28 @@ export async function subscribeToMailchimp({
     throw new Error(`Mailchimp member upsert failed: ${await memberRes.text()}`);
   }
 
+  const { status } = (await memberRes.json()) as { status?: string };
+  let result: SubscribeResult = "subscribed";
+  if (status === "cleaned") {
+    result = "undeliverable";
+  } else if (status !== "subscribed") {
+    result = "confirmation_sent";
+    if (status !== "pending") {
+      const confirmRes = await fetch(
+        `https://${dc}.api.mailchimp.com/3.0/lists/${AUDIENCE_ID}/members/${hash}`,
+        {
+          method: "PATCH",
+          headers: { Authorization: auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "pending" }),
+          cache: "no-store",
+        },
+      );
+      if (!confirmRes.ok) {
+        throw new Error(`Mailchimp re-subscribe failed: ${await confirmRes.text()}`);
+      }
+    }
+  }
+
   const tagRes = await fetch(
     `https://${dc}.api.mailchimp.com/3.0/lists/${AUDIENCE_ID}/members/${hash}/tags`,
     {
@@ -80,4 +111,6 @@ export async function subscribeToMailchimp({
   if (!tagRes.ok) {
     throw new Error(`Mailchimp tag failed: ${await tagRes.text()}`);
   }
+
+  return result;
 }

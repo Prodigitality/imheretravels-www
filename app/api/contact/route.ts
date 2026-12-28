@@ -174,8 +174,7 @@ export async function POST(request: Request) {
 
     if (subscribe) {
       try {
-        await subscribeToMailchimp({ email, firstName, lastName, tag: "Website Contact Form" });
-        mailchimp = "subscribed";
+        mailchimp = await subscribeToMailchimp({ email, firstName, lastName, tag: "Website Contact Form" });
       } catch (err) {
         console.error("Mailchimp subscribe (contact form) failed:", err);
       }
