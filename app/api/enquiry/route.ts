@@ -206,8 +206,7 @@ async function handle(request: Request) {
     }
     if (subscribe) {
       try {
-        await subscribeToMailchimp({ email, firstName, lastName, tag: "Tour Enquiry" });
-        mailchimp = "subscribed";
+        mailchimp = await subscribeToMailchimp({ email, firstName, lastName, tag: "Tour Enquiry" });
       } catch (e) {
         mailchimp = "failed";
         console.error("[enquiry] Mailchimp subscribe failed", e);
